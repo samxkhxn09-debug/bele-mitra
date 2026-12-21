@@ -227,13 +227,13 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
       try {
         const { available } = await NativeSpeechRecognition.available();
         if (!available) {
-          setErrorMsg(t(language, 'voiceMicUnsupported'));
+          setErrorMsg("Android speech service not available. Check Google app / Speech Services.");
           setPhase('error');
           return;
         }
         const perms = await NativeSpeechRecognition.requestPermissions();
         if (perms.speechRecognition !== 'granted') {
-          setErrorMsg(t(language, 'voiceMicUnsupported'));
+          setErrorMsg("Microphone permission denied. Enable it in Android App Settings.");
           setPhase('error');
           return;
         }
@@ -253,8 +253,9 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
         } else {
           setPhase('idle');
         }
-      } catch {
-        setErrorMsg(t(language, 'voiceNoSpeech'));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setErrorMsg(`Speech error: ${msg}`);
         setPhase('error');
       }
       return;
