@@ -209,7 +209,7 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
     speakResponse(res.answer);
   };
 
-  const handleToggleMic = () => {
+  const handleToggleMic = async () => {
     if (phase === 'listening') {
       cleanupRecognition();
       if (partialTranscript.trim()) {
