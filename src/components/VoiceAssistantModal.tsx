@@ -1,3 +1,5 @@
+import { Capacitor } from "@capacitor/core";
+import { SpeechRecognition as NativeSpeechRecognition } from "@capacitor-community/speech-recognition";
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -220,6 +222,43 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
 
     stopSpeechOutput();
     setErrorMsg('');
+
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const { available } = await NativeSpeechRecognition.available();
+        if (!available) {
+          setErrorMsg(t(language, 'voiceMicUnsupported'));
+          setPhase('error');
+          return;
+        }
+        const perms = await NativeSpeechRecognition.requestPermissions();
+        if (perms.speechRecognition !== 'granted') {
+          setErrorMsg(t(language, 'voiceMicUnsupported'));
+          setPhase('error');
+          return;
+        }
+        setPartialTranscript('');
+        setPhase('listening');
+        const result = await NativeSpeechRecognition.start({
+          language: language === 'kn' ? 'kn-IN' : 'en-IN',
+          maxResults: 1,
+          prompt: language === 'kn' ? 'ಈಗ ಮಾತನಾಡಿ...' : 'Speak now...',
+          partialResults: false,
+          popup: true,
+        });
+        const spoken = result.matches?.[0]?.trim() || '';
+        if (spoken) {
+          setPartialTranscript(spoken);
+          void submitQuestion(spoken);
+        } else {
+          setPhase('idle');
+        }
+      } catch {
+        setErrorMsg(t(language, 'voiceNoSpeech'));
+        setPhase('error');
+      }
+      return;
+    }
 
     const SpeechCtor =
       (window as unknown as { SpeechRecognition?: new () => MinimalSpeechRecognition }).SpeechRecognition ||
