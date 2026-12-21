@@ -1,3 +1,11 @@
+const API_BASE =
+  import.meta.env.VITE_API_BASE_URL ||
+  (typeof window !== "undefined" &&
+  (window.location.protocol === "capacitor:" ||
+    (window.location.hostname === "localhost" && window.location.port === ""))
+    ? "https://bele-mitra.onrender.com"
+    : "");
+
 import type { FarmerLocation, Language, MarketPriceRecord, WeatherReport } from '../types';
 import {
   buildFallbackWeather,
@@ -123,7 +131,7 @@ export async function detectCurrentGpsLocation(): Promise<
     const lon = Number(pos.coords.longitude.toFixed(4));
 
     try {
-      const resp = await fetch(`/api/reverse-geocode?lat=${lat}&lon=${lon}`);
+      const resp = await fetch(`${API_BASE}/api/reverse-geocode?lat=${lat}&lon=${lon}`);
       if (resp.ok) {
         const data = (await resp.json()) as {
           ok?: boolean;
@@ -309,7 +317,7 @@ export async function fetchMarketPrices(params: {
     if (params.district) qs.set('district', params.district);
     if (params.commodity) qs.set('commodity', params.commodity);
 
-    const resp = await fetch(`/api/market-prices?${qs.toString()}`);
+    const resp = await fetch(`${API_BASE}/api/market-prices?${qs.toString()}`);
     if (!resp.ok) {
       return {
         records: cached,
@@ -372,7 +380,7 @@ export async function askGroundedAssistant(params: {
   }
 
   try {
-    const resp = await fetch('/api/assistant', {
+    const resp = await fetch(`${API_BASE}/api/assistant`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
