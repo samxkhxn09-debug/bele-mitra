@@ -44,17 +44,29 @@ async function createServer() {
     }
 
     const state = typeof req.query.state === 'string' ? req.query.state.trim() : '';
-    const district = typeof req.query.district === 'string' ? req.query.district.trim() : '';
+    const rawDistrict = typeof req.query.district === 'string' ? req.query.district.trim() : '';
     const commodity = typeof req.query.commodity === 'string' ? req.query.commodity.trim() : '';
 
-    try {
+    const districtAliases: Record<string, string> = {
+      davanagere: 'Davangere',
+      shimoga: 'Shivamogga',
+      belgaum: 'Belagavi',
+      bellary: 'Ballari',
+      gulbarga: 'Kalaburagi',
+      mysore: 'Mysuru',
+      tumkur: 'Tumakuru',
+      bijapur: 'Vijayapura',
+    };
+    const district = districtAliases[rawDistrict.toLowerCase()] || rawDistrict;
+
+    const fetchRecords = async (filterDistrict: string) => {
       const params = new URLSearchParams({
         'api-key': apiKey,
         format: 'json',
         limit: '30',
       });
       if (state) params.set('filters[state]', state);
-      if (district) params.set('filters[district]', district);
+      if (filterDistrict) params.set('filters[district]', filterDistrict);
       if (commodity) params.set('filters[commodity]', commodity);
 
       const controller = new AbortController();
@@ -63,7 +75,17 @@ async function createServer() {
       const response = await fetch(url, { signal: controller.signal });
       clearTimeout(timeout);
 
-      if (!response.ok) {
+      if (!response.ok) return null;
+
+      const payload = (await response.json()) as {
+        records?: Array<Record<string, string>>;
+      };
+      return Array.isArray(payload.records) ? payload.records : [];
+    };
+
+    try {
+      let rawRecords = await fetchRecords(district);
+      if (rawRecords === null) {
         res.json({
           live: false,
           reason: 'unavailable',
@@ -73,10 +95,10 @@ async function createServer() {
         return;
       }
 
-      const payload = (await response.json()) as {
-        records?: Array<Record<string, string>>;
-      };
-      const rawRecords = Array.isArray(payload.records) ? payload.records : [];
+      if (rawRecords.length === 0 && district && state) {
+        rawRecords = (await fetchRecords('')) ?? [];
+      }
+
       const fetchedAt = new Date().toISOString();
 
       const normalized = rawRecords
