@@ -1,3 +1,4 @@
+import { TextToSpeech } from "@capacitor-community/text-to-speech";
 import { Capacitor } from "@capacitor/core";
 import { SpeechRecognition as NativeSpeechRecognition } from "@capacitor-community/speech-recognition";
 import React, { useEffect, useRef, useState } from 'react';
@@ -71,6 +72,9 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
+    if (Capacitor.isNativePlatform()) {
+      void TextToSpeech.stop().catch(() => {});
+    }
     setPhase((p) => (p === 'speaking' ? 'idle' : p));
   };
 
@@ -108,6 +112,23 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
   if (!isOpen) return null;
 
   const speakResponse = (text: string) => {
+    if (Capacitor.isNativePlatform()) {
+      void TextToSpeech.stop()
+        .catch(() => {})
+        .finally(() => {
+          setPhase('speaking');
+          void TextToSpeech.speak({
+            text,
+            lang: language === 'kn' ? 'kn-IN' : 'en-IN',
+            rate: 1.0,
+            pitch: 1.0,
+            volume: 1.0,
+          }).finally(() => {
+            setPhase((p) => (p === 'speaking' ? 'idle' : p));
+          });
+        });
+      return;
+    }
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       setPhase('idle');
       return;

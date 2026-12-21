@@ -1,3 +1,5 @@
+import { Capacitor } from "@capacitor/core";
+import { Geolocation } from "@capacitor/geolocation";
 const API_BASE =
   import.meta.env.VITE_API_BASE_URL ||
   (typeof window !== "undefined" &&
@@ -114,21 +116,36 @@ export function resolveNearestIndianLocation(lat: number, lon: number): FarmerLo
 export async function detectCurrentGpsLocation(): Promise<
   { ok: true; location: FarmerLocation } | { ok: false; error: string }
 > {
-  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+  if (!Capacitor.isNativePlatform() && (typeof navigator === 'undefined' || !navigator.geolocation)) {
     return { ok: false, error: 'GPS is not supported on this device.' };
   }
 
   try {
-    const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(resolve, reject, {
-        enableHighAccuracy: true,
-        timeout: 8000,
-        maximumAge: 60000,
-      });
-    });
+    let lat: number;
+    let lon: number;
 
-    const lat = Number(pos.coords.latitude.toFixed(4));
-    const lon = Number(pos.coords.longitude.toFixed(4));
+    if (Capacitor.isNativePlatform()) {
+      const perms = await Geolocation.requestPermissions();
+      if (perms.location !== 'granted' && perms.coarseLocation !== 'granted') {
+        return { ok: false, error: 'GPS permission was not granted. Search any Indian village, town, or district below.' };
+      }
+      const pos = await Geolocation.getCurrentPosition({
+        enableHighAccuracy: true,
+        timeout: 10000,
+      });
+      lat = Number(pos.coords.latitude.toFixed(4));
+      lon = Number(pos.coords.longitude.toFixed(4));
+    } else {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 8000,
+          maximumAge: 60000,
+        });
+      });
+      lat = Number(pos.coords.latitude.toFixed(4));
+      lon = Number(pos.coords.longitude.toFixed(4));
+    }
 
     try {
       const resp = await fetch(`${API_BASE}/api/reverse-geocode?lat=${lat}&lon=${lon}`);
