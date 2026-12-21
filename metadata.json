@@ -1,0 +1,6 @@
+{
+  "name": "Bele Mitra",
+  "description": "Farmer's Friend — Bilingual English & Kannada agricultural companion with Market Prices, All-India Weather & Advisories, Farm Diary, Government Schemes, Farm Calculators, Voice Assistant, and Encrypted Document Wallet.",
+  "requestFramePermissions": ["geolocation", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
