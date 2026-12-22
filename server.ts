@@ -81,12 +81,21 @@ async function createServer() {
       if (commodity) params.set('filters[commodity]', commodity);
 
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 7000);
+      const timeout = setTimeout(() => controller.abort(), 20000);
       const url = `https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070?${params.toString()}`;
-      const response = await fetch(url, { signal: controller.signal });
+      const response = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          "Accept": "application/json",
+          "User-Agent": "Mozilla/5.0 (compatible; BeleMitra/1.0)"
+        }
+      });
       clearTimeout(timeout);
 
-      if (!response.ok) return null;
+      if (!response.ok) {
+        console.error("data.gov.in HTTP error:", response.status);
+        return null;
+      }
 
       const payload = (await response.json()) as {
         records?: Array<Record<string, string>>;
