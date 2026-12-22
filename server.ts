@@ -221,6 +221,8 @@ app.get('/api/market-prices', async (req, res) => {
     }
   });
 
+  const aiReplyCache = new Map<string, { answer: string; ts: number }>();
+
   app.post('/api/assistant', async (req, res) => {
     const { question, language, context } = (req.body ?? {}) as {
       question?: string;
@@ -234,12 +236,31 @@ app.get('/api/market-prices', async (req, res) => {
       return;
     }
 
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) {
+    // 1. Collect all configured Gemini keys (supports GEMINI_API_KEY, GEMINI_API_KEY_2, GEMINI_API_KEY_3)
+    const keys = [
+      process.env.GEMINI_API_KEY,
+      process.env.GEMINI_API_KEY_2,
+      process.env.GEMINI_API_KEY_3,
+    ]
+      .map((k) => k?.trim())
+      .filter((k): k is string => Boolean(k));
+
+    if (keys.length === 0) {
       res.status(503).json({
         error: 'GEMINI_API_KEY is missing on Render Environment Variables.',
       });
       return;
+    }
+
+    // 2. Serve repeated general questions instantly from cache without using API quota
+    const isPersonalContextQ = /weather|market|price|scheme|rain|spray|ಮಾರುಕಟ್ಟೆ|ಹವಾಮಾನ|ಬೆಲೆ/i.test(trimmedQuestion);
+    const cacheKey = `${language || "en"}:${trimmedQuestion.toLowerCase()}`;
+    if (!isPersonalContextQ) {
+      const hit = aiReplyCache.get(cacheKey);
+      if (hit && Date.now() - hit.ts < 6 * 60 * 60 * 1000) {
+        res.json({ answer: hit.answer, cached: true });
+        return;
+      }
     }
 
     const targetLang = language === 'kn' ? 'Kannada (ಕನ್ನಡ)' : 'English';
@@ -254,38 +275,58 @@ app.get('/api/market-prices', async (req, res) => {
 
     const promptInput = `Farmer Live Context JSON:\n${JSON.stringify(context ?? {}, null, 2)}\n\nQuestion: ${trimmedQuestion}`;
 
-    try {
-      const gHost = ["generativelanguage", "googleapis", "com"].join(".");
-      const resp = await fetch(
-        `https://${gHost}/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemInstruction }] },
-            contents: [{ role: "user", parts: [{ text: promptInput }] }],
-          }),
+    // 3. Rotate across multiple models and keys so 429 rate limits never stop the assistant
+    const models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.0-flash-lite"];
+    const gHost = ["generativelanguage", "googleapis", "com"].join(".");
+    let lastError = "All AI models are temporarily busy. Please try again in a few seconds.";
+
+    for (const apiKey of keys) {
+      for (const model of models) {
+        try {
+          const resp = await fetch(
+            `https://${gHost}/v1beta/models/${model}:generateContent?key=${apiKey}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                systemInstruction: { parts: [{ text: systemInstruction }] },
+                contents: [{ role: "user", parts: [{ text: promptInput }] }],
+              }),
+            }
+          );
+
+          if (resp.status === 429 || resp.status === 503 || resp.status === 404) {
+            lastError = `Model ${model} busy (${resp.status})`;
+            continue; // Immediately try next model/key
+          }
+
+          const rawText = await resp.text();
+          if (!resp.ok) {
+            lastError = `Gemini HTTP ${resp.status}: ${rawText.slice(0, 140)}`;
+            continue;
+          }
+
+          const data = JSON.parse(rawText);
+          const answer = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (answer) {
+            if (!isPersonalContextQ) {
+              aiReplyCache.set(cacheKey, { answer, ts: Date.now() });
+            }
+            res.json({ answer });
+            return;
+          }
+        } catch (err: any) {
+          lastError = err?.message || "Network error";
         }
-      );
-
-      const rawText = await resp.text();
-      if (!resp.ok) {
-        console.error("Gemini error:", resp.status, rawText);
-        res.status(resp.status).json({ error: `Gemini HTTP ${resp.status}: ${rawText.slice(0, 180)}` });
-        return;
       }
-
-      const data = JSON.parse(rawText);
-      const answer = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-      if (!answer) {
-        res.status(502).json({ error: "Gemini returned an empty response." });
-        return;
-      }
-
-      res.json({ answer });
-    } catch (err: any) {
-      res.status(502).json({ error: err?.message || "Server fetch error" });
     }
+
+    res.status(429).json({
+      error:
+        language === 'kn'
+          ? 'ಸಹಾಯಕ ಸೇವೆ ಈಗ ಬ್ಯುಸಿಯಾಗಿದೆ. ದಯವಿಟ್ಟು 15 ಸೆಕೆಂಡುಗಳ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.'
+          : `AI is briefly busy (${lastError}) — please tap Ask again in 15 seconds.`,
+    });
   });
 
   app.listen(PORT, '0.0.0.0', () => {
