@@ -77,6 +77,7 @@ export default function App() {
 
   const [marketPrices, setMarketPrices] = useState<MarketPriceRecord[]>(CACHED_MARKET_PRICES);
   const [marketIsLive, setMarketIsLive] = useState(false);
+  const [marketDebugErr, setMarketDebugErr] = useState("");
   const [marketLoading, setMarketLoading] = useState(false);
   const [marketLastSynced, setMarketLastSynced] = useState<string>(
     CACHED_MARKET_PRICES[0]?.lastSyncedAt ?? new Date().toISOString(),
@@ -160,6 +161,7 @@ export default function App() {
     const res = await fetchMarketPrices({ state: loc.state, district: loc.district });
     setMarketPrices(res.records);
     setMarketIsLive(res.isLive);
+    setMarketDebugErr(res.debugError || "");
     setMarketLastSynced(res.fetchedAt);
     setMarketLoading(false);
   }, []);
@@ -488,6 +490,7 @@ export default function App() {
               language={language}
               records={marketPrices}
               isLive={marketIsLive}
+            debugError={marketDebugErr}
               loading={marketLoading}
               lastSyncedAt={marketLastSynced}
               priceAlerts={priceAlerts}

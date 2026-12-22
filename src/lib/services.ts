@@ -346,11 +346,11 @@ async function fetchDirectFromDataGov(params: {
     let j: any = null;
     if (Capacitor.isNativePlatform()) {
       const nativeRes = await CapacitorHttp.get({ url: fullUrl, headers });
-      if (nativeRes.status !== 200) return null;
+      if (nativeRes.status !== 200) { throw new Error("Direct HTTP " + nativeRes.status); }
       j = typeof nativeRes.data === "string" ? JSON.parse(nativeRes.data) : nativeRes.data;
     } else {
       const r = await fetch(fullUrl, { headers });
-      if (!r.ok) return null;
+      if (!r.ok) { throw new Error("Web HTTP " + r.status); }
       j = await r.json();
     }
     return Array.isArray(j?.records) ? j.records : [];
@@ -380,7 +380,8 @@ async function fetchDirectFromDataGov(params: {
       lastSyncedAt: now,
       isCachedFallback: false,
     }));
-  } catch {
+  } catch (e: any) {
+    (window as any).__lastDataGovErr = e?.message || String(e);
     return null;
   }
 }
@@ -394,8 +395,10 @@ export async function fetchMarketPrices(params: {
   isLive: boolean;
   reason: 'ok' | 'missing_key' | 'unavailable' | 'offline';
   fetchedAt: string;
+  debugError?: string;
 }> {
   const cached = getCachedMarketPrices();
+  let debugErr = "";
 
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return {
@@ -413,7 +416,7 @@ export async function fetchMarketPrices(params: {
     if (params.commodity) qs.set('commodity', params.commodity);
 
     const resp = await fetch(`${API_BASE}/api/market-prices?${qs.toString()}`);
-    if (!resp.ok) throw new Error("Render proxy unavailable");
+    if (!resp.ok) throw new Error("Render HTTP " + resp.status);
 
     const data = (await resp.json()) as {
       live: boolean;
@@ -451,7 +454,8 @@ export async function fetchMarketPrices(params: {
       reason: data.reason === 'missing_key' ? 'missing_key' : 'unavailable',
       fetchedAt: fallbackList[0]?.lastSyncedAt ?? data.fetchedAt,
     };
-  } catch {
+  } catch (proxyErr: any) {
+    debugErr = proxyErr?.message || "Proxy failed";
     const directRecords = await fetchDirectFromDataGov(params);
     if (directRecords && directRecords.length > 0) {
       saveCachedMarketPrices(directRecords);
@@ -468,6 +472,7 @@ export async function fetchMarketPrices(params: {
       isLive: false,
       reason: 'unavailable',
       fetchedAt: fallbackList[0]?.lastSyncedAt ?? new Date().toISOString(),
+      debugError: debugErr + " | " + ((window as any).__lastDataGovErr || "Empty/Null"),
     };
   }
 }

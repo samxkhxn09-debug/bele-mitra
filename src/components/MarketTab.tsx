@@ -23,6 +23,7 @@ interface MarketTabProps {
   language: Language;
   records: MarketPriceRecord[];
   isLive: boolean;
+  debugError?: string;
   loading: boolean;
   lastSyncedAt: string;
   priceAlerts: PriceAlertRule[];
@@ -36,6 +37,7 @@ export const MarketTab: React.FC<MarketTabProps> = ({
   language,
   records,
   isLive,
+  debugError,
   loading,
   lastSyncedAt,
   priceAlerts,
@@ -148,6 +150,9 @@ export const MarketTab: React.FC<MarketTabProps> = ({
           <p className="text-xs mt-0.5 font-mono-nums opacity-90">
             {t(language, 'lastSynced')}: {new Date(lastSyncedAt).toLocaleString()}
           </p>
+          {!isLive && debugError && (
+            <p className="text-[11px] mt-1 font-mono text-[#B45309] break-all">Debug: {debugError}</p>
+          )}
         </div>
       </div>
 
