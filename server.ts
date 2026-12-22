@@ -257,7 +257,7 @@ app.get('/api/market-prices', async (req, res) => {
     try {
       const gHost = ["generativelanguage", "googleapis", "com"].join(".");
       const resp = await fetch(
-        `https://${gHost}/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+        `https://${gHost}/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

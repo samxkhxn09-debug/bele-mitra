@@ -512,7 +512,7 @@ export async function askGroundedAssistant(params: {
       const targetLang = params.language === "kn" ? "Kannada (ಕನ್ನಡ)" : "English";
       const sysPrompt = `You are Bele Mitra, a fast, helpful AI assistant. Answer ANY question (general knowledge, science, full forms, daily life, or farming) clearly and concisely in ${targetLang}. Use this farmer context if relevant: ${JSON.stringify(params.context ?? {})}`;
       const gHost = ["generativelanguage", "googleapis", "com"].join(".");
-      const geminiUrl = `https://${gHost}/v1beta/models/gemini-2.5-flash:generateContent?key=${clientKey}`;
+      const geminiUrl = `https://${gHost}/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${clientKey}`;
       const payload = {
         systemInstruction: { parts: [{ text: sysPrompt }] },
         contents: [{ role: "user", parts: [{ text: params.question }] }],
