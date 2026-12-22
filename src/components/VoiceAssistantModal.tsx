@@ -215,6 +215,15 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
     if (!res.ok) {
       setErrorMsg(res.error);
       setPhase('error');
+      const errChatMsg: ChatMessage = {
+        id: `chat-e-${Date.now()}`,
+        ownerKey: account.ownerKey,
+        role: 'assistant',
+        text: `⚠️ ${res.error}`,
+        language,
+        createdAt: new Date().toISOString(),
+      };
+      onSaveHistory([...nextWithUser, errChatMsg]);
       return;
     }
 

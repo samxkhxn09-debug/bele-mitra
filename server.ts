@@ -259,15 +259,30 @@ app.get('/api/market-prices', async (req, res) => {
     const promptInput = `Farmer Live Context JSON:\n${JSON.stringify(context ?? {}, null, 2)}\n\nFarmer Question: ${trimmedQuestion}`;
 
     try {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-2.5-flash',
-        input: promptInput,
-        system_instruction: systemInstruction,
-        generation_config: { thinking_level: 'low' },
-        store: false,
-      });
+      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      const gHost = ["generativelanguage", "googleapis", "com"].join(".");
+      const resp = await fetch(
+        `https://${gHost}/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [{ role: "user", parts: [{ text: promptInput }] }],
+          }),
+        }
+      );
 
-      const answer = interaction.output_text?.trim();
+      if (!resp.ok) {
+        const errText = await resp.text();
+        console.error("Gemini API error:", resp.status, errText);
+        throw new Error(`HTTP ${resp.status}: ${errText}`);
+      }
+
+      const data = (await resp.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const answer = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
       if (!answer) {
         res.status(502).json({
           code: 'EMPTY_RESPONSE',
