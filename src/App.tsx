@@ -315,7 +315,7 @@ export default function App() {
     return (
       <div className="min-h-screen bg-[#F8FAF8] flex items-center justify-center">
         <div className="flex items-center gap-3 text-[#1B5E20] font-bold text-lg">
-          <Sprout className="w-7 h-7" />
+          <img src="/logo.png" alt="Bele Mitra" className="w-9 h-9 rounded-xl object-cover shadow-sm" />
           <span>Bele Mitra</span>
         </div>
       </div>
