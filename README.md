@@ -6,7 +6,7 @@
 
 ## 📲 Download & Live App
 
-* **Android App (APK):** [Download Latest Release (v1.3.0)](https://https://github.comsamxkhxn09-debug/bele-mitra/releases/latest)
+* **Android App (APK):** [Download Latest Release (v1.3.0)](https://github.com/samxkhxn09-debug/bele-mitra/releases/latest)
 * **Live Web App:** [Open Bele Mitra Web](https://onrender.com)
 
 ---
