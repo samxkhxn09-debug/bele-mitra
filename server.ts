@@ -234,14 +234,10 @@ app.get('/api/market-prices', async (req, res) => {
       return;
     }
 
-    const ai = getGeminiClient();
-    if (!ai) {
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
       res.status(503).json({
-        code: 'MISSING_API_KEY',
-        error:
-          language === 'kn'
-            ? 'ಸಹಾಯಕ ಸೇವೆಗೆ GEMINI_API_KEY ಹೊಂದಿಸಲಾಗಿಲ್ಲ. ಉಳಿದ ಎಲ್ಲಾ ಸೌಲಭ್ಯಗಳು ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿ ಕೆಲಸ ಮಾಡುತ್ತವೆ.'
-            : 'Assistant API key is not configured right now. All offline tools, weather, diary, and cached Market Prices remain available.',
+        error: 'GEMINI_API_KEY is missing on Render Environment Variables.',
       });
       return;
     }
@@ -250,16 +246,15 @@ app.get('/api/market-prices', async (req, res) => {
     const systemInstruction = [
       "You are Bele Mitra (Farmer's Friend), a fast, friendly, knowledgeable AI assistant.",
       `Respond clearly in ${targetLang} in concise, helpful sentences.`,
-      "You can answer ANY question across all topics—including general knowledge (e.g., full forms, science, history, math, technology, daily life) as well as agriculture, weather, and Market Prices.",
+      "You can answer ANY question across all topics—including general knowledge (full forms, science, history, math, technology, daily life) as well as agriculture, weather, and Market Prices.",
       "When the user asks about their local weather, Market Prices, location, or schemes, use the Farmer Live Context JSON provided below.",
       "Always use the word \"Market\" or \"Market Prices\" (ಮಾರುಕಟ್ಟೆ ಬೆಲೆಗಳು) instead of \"Mandi\".",
       "For serious crop diseases or chemical pesticide dosages, also advise consulting a local Raitha Samparka Kendra (RSK) or agricultural officer.",
     ].join(" ");
 
-    const promptInput = `Farmer Live Context JSON:\n${JSON.stringify(context ?? {}, null, 2)}\n\nFarmer Question: ${trimmedQuestion}`;
+    const promptInput = `Farmer Live Context JSON:\n${JSON.stringify(context ?? {}, null, 2)}\n\nQuestion: ${trimmedQuestion}`;
 
     try {
-      const apiKey = process.env.GEMINI_API_KEY?.trim();
       const gHost = ["generativelanguage", "googleapis", "com"].join(".");
       const resp = await fetch(
         `https://${gHost}/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
@@ -273,58 +268,25 @@ app.get('/api/market-prices', async (req, res) => {
         }
       );
 
+      const rawText = await resp.text();
       if (!resp.ok) {
-        const errText = await resp.text();
-        console.error("Gemini API error:", resp.status, errText);
-        throw new Error(`HTTP ${resp.status}: ${errText}`);
+        console.error("Gemini error:", resp.status, rawText);
+        res.status(resp.status).json({ error: `Gemini HTTP ${resp.status}: ${rawText.slice(0, 180)}` });
+        return;
       }
 
-      const data = (await resp.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
+      const data = JSON.parse(rawText);
       const answer = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
       if (!answer) {
-        res.status(502).json({
-          code: 'EMPTY_RESPONSE',
-          error:
-            language === 'kn'
-              ? 'ಉತ್ತರ ಪಡೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.'
-              : 'Could not generate a response right now. Please try again.',
-        });
+        res.status(502).json({ error: "Gemini returned an empty response." });
         return;
       }
 
       res.json({ answer });
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      const isQuota = message.includes('429') || message.includes('RESOURCE_EXHAUSTED');
-      res.status(isQuota ? 429 : 502).json({
-        code: isQuota ? 'RATE_LIMITED' : 'UPSTREAM_ERROR',
-        error: isQuota
-          ? language === 'kn'
-            ? 'ಸಹಾಯಕ ಸೇವೆ ತಾತ್ಕಾಲಿಕವಾಗಿ ಮಿತಿ ತಲುಪಿದೆ. ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಪ್ರಯತ್ನಿಸಿ.'
-            : 'Assistant service is temporarily rate-limited. Please try again shortly.'
-          : language === 'kn'
-            ? 'ಸಹಾಯಕ ಸೇವೆಗೆ ಸಂಪರ್ಕಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಪ್ರಯತ್ನಿಸಿ.'
-            : 'Could not reach the assistant right now. All other features continue working offline.',
-      });
+    } catch (err: any) {
+      res.status(502).json({ error: err?.message || "Server fetch error" });
     }
   });
-
-  if (!isProduction) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
-  }
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Bele Mitra server running on http://0.0.0.0:${PORT}`);

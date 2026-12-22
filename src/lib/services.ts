@@ -494,11 +494,12 @@ export async function askGroundedAssistant(params: {
     });
     clearTimeout(timer);
 
-    if (resp.ok) {
-      const data = (await resp.json()) as { answer?: string };
-      if (data.answer) {
-        return { ok: true, answer: data.answer };
-      }
+    const data = (await resp.json()) as { answer?: string; error?: string };
+    if (resp.ok && data.answer) {
+      return { ok: true, answer: data.answer };
+    }
+    if (data.error) {
+      return { ok: false, error: data.error };
     }
   } catch {
     // Fall through to direct Gemini fallback if Render is asleep
