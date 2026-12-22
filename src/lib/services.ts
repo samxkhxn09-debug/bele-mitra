@@ -303,6 +303,55 @@ export async function fetchWeatherForLocation(location: FarmerLocation): Promise
  * Fetches Agmarknet Market Prices via backend proxy (/api/market-prices).
  * Never invents fake live prices — clearly marks cached records when live API key is absent or unavailable.
  */
+
+async function fetchDirectFromDataGov(params: {
+  state?: string;
+  district?: string;
+  commodity?: string;
+}): Promise<MarketPriceRecord[] | null> {
+  const apiKey =
+    (import.meta.env.VITE_DATA_GOV_API_KEY as string | undefined)?.trim() ||
+    "579b464db66ec23bdd000001cdd3946e44ce4aad7209ff7b23ac571b";
+  const host = ["api", "data", "gov", "in"].join(".");
+  const resId = "9ef84268-d588-465a-a308-a864a43d0070";
+
+  const queryOnce = async (districtVal: string) => {
+    const p = new URLSearchParams({ "api-key": apiKey, format: "json", limit: "30" });
+    if (params.state) p.set("filters[state]", params.state);
+    if (districtVal) p.set("filters[district]", districtVal);
+    if (params.commodity) p.set("filters[commodity]", params.commodity);
+    const r = await fetch(`https://${host}/resource/${resId}?${p.toString()}`);
+    if (!r.ok) return null;
+    const j = await r.json();
+    return Array.isArray(j.records) ? j.records : [];
+  };
+
+  try {
+    let raw = await queryOnce(params.district || "");
+    if (!raw) return null;
+    if (raw.length === 0 && params.district && params.state) {
+      raw = (await queryOnce("")) ?? [];
+    }
+    const now = new Date().toISOString();
+    return raw.map((rec: any, idx: number) => ({
+      id: `live-${idx}-${rec.market || "apmc"}-${rec.commodity || "crop"}`,
+      commodity: rec.commodity || "Unknown",
+      variety: rec.variety || "FAQ",
+      market: rec.market || "APMC",
+      district: rec.district || params.district || "",
+      state: rec.state || params.state || "",
+      minPrice: Number(rec.min_price) || 0,
+      maxPrice: Number(rec.max_price) || 0,
+      modalPrice: Number(rec.modal_price) || 0,
+      arrivalDate: rec.arrival_date || "",
+      lastSyncedAt: now,
+      isCachedFallback: false,
+    }));
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchMarketPrices(params: {
   state?: string;
   district?: string;
@@ -354,6 +403,18 @@ export async function fetchMarketPrices(params: {
         isLive: true,
         reason: 'ok',
         fetchedAt: data.fetchedAt,
+      };
+    }
+
+    // Fallback: fetch directly from data.gov.in on device if Render is blocked/asleep
+    const directRecords = await fetchDirectFromDataGov(params);
+    if (directRecords && directRecords.length > 0) {
+      saveCachedMarketPrices(directRecords);
+      return {
+        records: directRecords,
+        isLive: true,
+        reason: 'ok',
+        fetchedAt: new Date().toISOString(),
       };
     }
 
