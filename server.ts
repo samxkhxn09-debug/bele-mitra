@@ -42,7 +42,10 @@ async function createServer() {
     });
   });
 
-  app.get('/api/market-prices', async (req, res) => {
+  let lastKnownGoodRecords: Array<Record<string, unknown>> = [];
+let lastKnownGoodAt = "";
+
+app.get('/api/market-prices', async (req, res) => {
     const apiKey = process.env.DATA_GOV_API_KEY?.trim();
     if (!apiKey) {
       res.json({
@@ -120,6 +123,13 @@ async function createServer() {
       }
 
       const fetchedAt = new Date().toISOString();
+
+      if (rawRecords.length > 0) {
+        lastKnownGoodRecords = rawRecords;
+        lastKnownGoodAt = fetchedAt;
+      } else if (lastKnownGoodRecords.length > 0) {
+        rawRecords = lastKnownGoodRecords as Array<Record<string, string>>;
+      }
 
       const normalized = rawRecords
         .map((r, idx) => ({

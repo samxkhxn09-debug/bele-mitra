@@ -309,9 +309,12 @@ async function fetchDirectFromDataGov(params: {
   district?: string;
   commodity?: string;
 }): Promise<MarketPriceRecord[] | null> {
-  const apiKey =
-    (import.meta.env.VITE_DATA_GOV_API_KEY as string | undefined)?.trim() ||
-    "579b464db66ec23bdd000001cdd3946e44ce4aad7209ff7b23ac571b";
+  const keys = [
+    (import.meta.env.VITE_DATA_GOV_API_KEY as string | undefined)?.trim(),
+    "579b464db66ec23bdd000001cdd3946e44ce4aad7209ff7b23ac571b",
+    "579b464db66ec23bdd00000144b6b65215504e0f79e2bcdf1e667b1e",
+  ].filter((k): k is string => Boolean(k));
+
   const host = ["api", "data", "gov", "in"].join(".");
   const resId = "9ef84268-d588-465a-a308-a864a43d0070";
 
@@ -332,58 +335,61 @@ async function fetchDirectFromDataGov(params: {
   const rawDist = (params.district || "").trim();
   const normalizedDistrict = districtAliases[rawDist.toLowerCase()] || rawDist;
 
-  const queryOnce = async (stateVal: string, districtVal: string) => {
-    const p = new URLSearchParams({ "api-key": apiKey, format: "json", limit: "40" });
+  const queryWithKey = async (apiKey: string, stateVal: string, districtVal: string) => {
+    const p = new URLSearchParams({ "api-key": apiKey, format: "json", limit: "50" });
     if (stateVal) p.set("filters[state]", stateVal);
     if (districtVal) p.set("filters[district]", districtVal);
     if (params.commodity) p.set("filters[commodity]", params.commodity);
     const fullUrl = `https://${host}/resource/${resId}?${p.toString()}`;
     const headers = {
       "Accept": "application/json",
-      "User-Agent": "Mozilla/5.0 (Linux; Android 14) BeleMitra/1.0",
+      "User-Agent": "Mozilla/5.0 (Linux; Android 14) BeleMitra/1.1",
     };
 
-    let j: any = null;
     if (Capacitor.isNativePlatform()) {
-      const nativeRes = await CapacitorHttp.get({ url: fullUrl, headers });
-      if (nativeRes.status !== 200) { throw new Error("Direct HTTP " + nativeRes.status); }
-      j = typeof nativeRes.data === "string" ? JSON.parse(nativeRes.data) : nativeRes.data;
+      const nativeRes = await CapacitorHttp.get({ url: fullUrl, headers, connectTimeout: 12000, readTimeout: 12000 });
+      if (nativeRes.status !== 200) return null;
+      const j = typeof nativeRes.data === "string" ? JSON.parse(nativeRes.data) : nativeRes.data;
+      return Array.isArray(j?.records) ? j.records : null;
     } else {
       const r = await fetch(fullUrl, { headers });
-      if (!r.ok) { throw new Error("Web HTTP " + r.status); }
-      j = await r.json();
+      if (!r.ok) return null;
+      const j = await r.json();
+      return Array.isArray(j?.records) ? j.records : null;
     }
-    return Array.isArray(j?.records) ? j.records : [];
   };
 
-  try {
-    let raw = await queryOnce(params.state || "", normalizedDistrict);
-    if (!raw) return null;
-    if (raw.length === 0 && normalizedDistrict && params.state) {
-      raw = (await queryOnce(params.state, "")) ?? [];
+  for (const key of keys) {
+    try {
+      let raw = await queryWithKey(key, params.state || "", normalizedDistrict);
+      if (raw && raw.length === 0 && normalizedDistrict && params.state) {
+        raw = await queryWithKey(key, params.state, "");
+      }
+      if (raw && raw.length === 0) {
+        raw = await queryWithKey(key, "", "");
+      }
+      if (raw && raw.length > 0) {
+        const now = new Date().toISOString();
+        return raw.map((rec: any, idx: number) => ({
+          id: `live-${idx}-${rec.market || "apmc"}-${rec.commodity || "crop"}`,
+          commodity: rec.commodity || "Unknown",
+          variety: rec.variety || "FAQ",
+          market: rec.market || "APMC",
+          district: rec.district || normalizedDistrict || "",
+          state: rec.state || params.state || "",
+          minPrice: Number(rec.min_price) || 0,
+          maxPrice: Number(rec.max_price) || 0,
+          modalPrice: Number(rec.modal_price) || 0,
+          arrivalDate: rec.arrival_date || "",
+          lastSyncedAt: now,
+          isCachedFallback: false,
+        }));
+      }
+    } catch {
+      // Try next backup key
     }
-    if (raw.length === 0) {
-      raw = (await queryOnce("", "")) ?? [];
-    }
-    const now = new Date().toISOString();
-    return raw.map((rec: any, idx: number) => ({
-      id: `live-${idx}-${rec.market || "apmc"}-${rec.commodity || "crop"}`,
-      commodity: rec.commodity || "Unknown",
-      variety: rec.variety || "FAQ",
-      market: rec.market || "APMC",
-      district: rec.district || normalizedDistrict || "",
-      state: rec.state || params.state || "",
-      minPrice: Number(rec.min_price) || 0,
-      maxPrice: Number(rec.max_price) || 0,
-      modalPrice: Number(rec.modal_price) || 0,
-      arrivalDate: rec.arrival_date || "",
-      lastSyncedAt: now,
-      isCachedFallback: false,
-    }));
-  } catch (e: any) {
-    (window as any).__lastDataGovErr = e?.message || String(e);
-    return null;
   }
+  return null;
 }
 
 export async function fetchMarketPrices(params: {
@@ -398,83 +404,64 @@ export async function fetchMarketPrices(params: {
   debugError?: string;
 }> {
   const cached = getCachedMarketPrices();
-  let debugErr = "";
+  const safeBaseline = cached.length > 0 ? cached : CACHED_MARKET_PRICES;
 
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return {
-      records: cached.map((r) => ({ ...r, isCachedFallback: true })),
+      records: safeBaseline.map((r) => ({ ...r, isCachedFallback: true })),
       isLive: false,
       reason: 'offline',
-      fetchedAt: cached[0]?.lastSyncedAt ?? new Date().toISOString(),
+      fetchedAt: safeBaseline[0]?.lastSyncedAt ?? new Date().toISOString(),
     };
   }
 
+  // Layer 1: Try Render backend proxy with 8s timeout so UI never hangs
   try {
     const qs = new URLSearchParams();
     if (params.state) qs.set('state', params.state);
     if (params.district) qs.set('district', params.district);
     if (params.commodity) qs.set('commodity', params.commodity);
 
-    const resp = await fetch(`${API_BASE}/api/market-prices?${qs.toString()}`);
-    if (!resp.ok) throw new Error("Render HTTP " + resp.status);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const resp = await fetch(`${API_BASE}/api/market-prices?${qs.toString()}`, { signal: controller.signal });
+    clearTimeout(timer);
 
-    const data = (await resp.json()) as {
-      live: boolean;
-      reason: 'ok' | 'missing_key' | 'unavailable' | 'empty';
-      fetchedAt: string;
-      records: MarketPriceRecord[];
-    };
-
-    if (data.live && data.records.length > 0) {
-      saveCachedMarketPrices(data.records);
-      return {
-        records: data.records,
-        isLive: true,
-        reason: 'ok',
-        fetchedAt: data.fetchedAt,
-      };
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data.live && Array.isArray(data.records) && data.records.length > 0) {
+        saveCachedMarketPrices(data.records);
+        return {
+          records: data.records,
+          isLive: true,
+          reason: 'ok',
+          fetchedAt: data.fetchedAt || new Date().toISOString(),
+        };
+      }
     }
+  } catch {
+    // Fall through to Layer 2 immediately
+  }
 
-    // Fallback: fetch directly from data.gov.in on device if Render is blocked/asleep
-    const directRecords = await fetchDirectFromDataGov(params);
-    if (directRecords && directRecords.length > 0) {
-      saveCachedMarketPrices(directRecords);
-      return {
-        records: directRecords,
-        isLive: true,
-        reason: 'ok',
-        fetchedAt: new Date().toISOString(),
-      };
-    }
-
-    const fallbackList = cached.length > 0 ? cached : CACHED_MARKET_PRICES;
+  // Layer 2: Direct multi-key native fetch from data.gov.in
+  const directRecords = await fetchDirectFromDataGov(params);
+  if (directRecords && directRecords.length > 0) {
+    saveCachedMarketPrices(directRecords);
     return {
-      records: fallbackList.map((r) => ({ ...r, isCachedFallback: true })),
-      isLive: false,
-      reason: data.reason === 'missing_key' ? 'missing_key' : 'unavailable',
-      fetchedAt: fallbackList[0]?.lastSyncedAt ?? data.fetchedAt,
-    };
-  } catch (proxyErr: any) {
-    debugErr = proxyErr?.message || "Proxy failed";
-    const directRecords = await fetchDirectFromDataGov(params);
-    if (directRecords && directRecords.length > 0) {
-      saveCachedMarketPrices(directRecords);
-      return {
-        records: directRecords,
-        isLive: true,
-        reason: 'ok',
-        fetchedAt: new Date().toISOString(),
-      };
-    }
-    const fallbackList = cached.length > 0 ? cached : CACHED_MARKET_PRICES;
-    return {
-      records: fallbackList.map((r) => ({ ...r, isCachedFallback: true })),
-      isLive: false,
-      reason: 'unavailable',
-      fetchedAt: fallbackList[0]?.lastSyncedAt ?? new Date().toISOString(),
-      debugError: debugErr + " | " + ((window as any).__lastDataGovErr || "Empty/Null"),
+      records: directRecords,
+      isLive: true,
+      reason: 'ok',
+      fetchedAt: new Date().toISOString(),
     };
   }
+
+  // Layer 3 & 4: Guaranteed non-empty local cache or baseline seed prices
+  return {
+    records: safeBaseline.map((r) => ({ ...r, isCachedFallback: true })),
+    isLive: false,
+    reason: 'unavailable',
+    fetchedAt: safeBaseline[0]?.lastSyncedAt ?? new Date().toISOString(),
+  };
 }
 
 /**
