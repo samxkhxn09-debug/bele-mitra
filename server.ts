@@ -260,7 +260,7 @@ app.get('/api/market-prices', async (req, res) => {
 
     try {
       const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
+        model: 'gemini-2.5-flash',
         input: promptInput,
         system_instruction: systemInstruction,
         generation_config: { thinking_level: 'low' },
