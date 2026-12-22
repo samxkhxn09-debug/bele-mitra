@@ -2,7 +2,7 @@ import { Capacitor } from "@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
 const API_BASE =
   import.meta.env.VITE_API_BASE_URL ||
-  (Capacitor.isNativePlatform() ? "https://onrender.com" : "");
+  (Capacitor.isNativePlatform() ? "https://bele-mitra.onrender.com" : "");
 
 import type { FarmerLocation, Language, MarketPriceRecord, WeatherReport } from '../types';
 import {
