@@ -315,30 +315,55 @@ async function fetchDirectFromDataGov(params: {
   const host = ["api", "data", "gov", "in"].join(".");
   const resId = "9ef84268-d588-465a-a308-a864a43d0070";
 
-  const queryOnce = async (districtVal: string) => {
-    const p = new URLSearchParams({ "api-key": apiKey, format: "json", limit: "30" });
-    if (params.state) p.set("filters[state]", params.state);
+  const districtAliases: Record<string, string> = {
+    davanagere: "Davangere",
+    shimoga: "Shivamogga",
+    belgaum: "Belagavi",
+    bellary: "Ballari",
+    gulbarga: "Kalaburagi",
+    mysore: "Mysuru",
+    tumkur: "Tumakuru",
+    bijapur: "Vijayapura",
+    bangalore: "Bengaluru",
+    mangalore: "Dakshina Kannada",
+    chikmagalur: "Chikkamagaluru",
+    chamrajnagar: "Chamarajanagar",
+  };
+  const rawDist = (params.district || "").trim();
+  const normalizedDistrict = districtAliases[rawDist.toLowerCase()] || rawDist;
+
+  const queryOnce = async (stateVal: string, districtVal: string) => {
+    const p = new URLSearchParams({ "api-key": apiKey, format: "json", limit: "40" });
+    if (stateVal) p.set("filters[state]", stateVal);
     if (districtVal) p.set("filters[district]", districtVal);
     if (params.commodity) p.set("filters[commodity]", params.commodity);
     const fullUrl = `https://${host}/resource/${resId}?${p.toString()}`;
+    const headers = {
+      "Accept": "application/json",
+      "User-Agent": "Mozilla/5.0 (Linux; Android 14) BeleMitra/1.0",
+    };
+
     let j: any = null;
     if (Capacitor.isNativePlatform()) {
-      const nativeRes = await CapacitorHttp.get({ url: fullUrl });
+      const nativeRes = await CapacitorHttp.get({ url: fullUrl, headers });
       if (nativeRes.status !== 200) return null;
       j = typeof nativeRes.data === "string" ? JSON.parse(nativeRes.data) : nativeRes.data;
     } else {
-      const r = await fetch(fullUrl);
+      const r = await fetch(fullUrl, { headers });
       if (!r.ok) return null;
       j = await r.json();
     }
-    return Array.isArray(j.records) ? j.records : [];
+    return Array.isArray(j?.records) ? j.records : [];
   };
 
   try {
-    let raw = await queryOnce(params.district || "");
+    let raw = await queryOnce(params.state || "", normalizedDistrict);
     if (!raw) return null;
-    if (raw.length === 0 && params.district && params.state) {
-      raw = (await queryOnce("")) ?? [];
+    if (raw.length === 0 && normalizedDistrict && params.state) {
+      raw = (await queryOnce(params.state, "")) ?? [];
+    }
+    if (raw.length === 0) {
+      raw = (await queryOnce("", "")) ?? [];
     }
     const now = new Date().toISOString();
     return raw.map((rec: any, idx: number) => ({
@@ -346,7 +371,7 @@ async function fetchDirectFromDataGov(params: {
       commodity: rec.commodity || "Unknown",
       variety: rec.variety || "FAQ",
       market: rec.market || "APMC",
-      district: rec.district || params.district || "",
+      district: rec.district || normalizedDistrict || "",
       state: rec.state || params.state || "",
       minPrice: Number(rec.min_price) || 0,
       maxPrice: Number(rec.max_price) || 0,
