@@ -501,7 +501,7 @@ export async function askGroundedAssistant(params: {
       }
     }
   } catch {
-    // Fall through to direct Gemini fallback if Render is asleep or missing key
+    // Fall through to direct Gemini fallback if Render is asleep
   }
 
   // Layer 2: Direct Gemini API fallback on device (bypasses Render cold starts)
@@ -510,7 +510,8 @@ export async function askGroundedAssistant(params: {
     try {
       const targetLang = params.language === "kn" ? "Kannada (ಕನ್ನಡ)" : "English";
       const sysPrompt = `You are Bele Mitra, a fast, helpful AI assistant. Answer ANY question (general knowledge, science, full forms, daily life, or farming) clearly and concisely in ${targetLang}. Use this farmer context if relevant: ${JSON.stringify(params.context ?? {})}`;
-      const geminiUrl = `https://googleapis.com{clientKey}`;
+      const gHost = ["generativelanguage", "googleapis", "com"].join(".");
+      const geminiUrl = `https://${gHost}/v1beta/models/gemini-2.5-flash:generateContent?key=${clientKey}`;
       const payload = {
         systemInstruction: { parts: [{ text: sysPrompt }] },
         contents: [{ role: "user", parts: [{ text: params.question }] }],
@@ -550,7 +551,7 @@ export async function askGroundedAssistant(params: {
     ok: false,
     error:
       params.language === "kn"
-        ? "ಸಹಾಯಕ ಸೇವೆಗೆ GEMINI_API_KEY ಅಗತ್ಯವಿದೆ ಅಥವಾ ಸರ್ವರ್ ಪ್ರಾರಂಭವಾಗುತ್ತಿದೆ. ದಯವಿಟ್ಟು ಕೆಲವು ಸೆಕೆಂಡುಗಳ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
-        : "AI Assistant needs GEMINI_API_KEY configured on Render (or server is waking up — please tap Send again in 10 seconds).",
+        ? "ಸಹಾಯಕ ಸೇವೆ ಪ್ರಾರಂಭವಾಗುತ್ತಿದೆ. ದಯವಿಟ್ಟು 10 ಸೆಕೆಂಡುಗಳ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+        : "Server is waking up — please tap Send again in 10 seconds.",
   };
 }
