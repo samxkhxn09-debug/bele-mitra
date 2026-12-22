@@ -472,42 +472,85 @@ export async function askGroundedAssistant(params: {
   language: Language;
   context: Record<string, unknown>;
 }): Promise<{ ok: true; answer: string } | { ok: false; error: string }> {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
     return {
       ok: false,
       error:
-        params.language === 'kn'
-          ? 'ನೀವು ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿದ್ದೀರಿ. ಧ್ವನಿ ಸಹಾಯಕಕ್ಕೆ ಇಂಟರ್ನೆಟ್ ಅಗತ್ಯ — ಹವಾಮಾನ, ಡೈರಿ ಮತ್ತು ಕ್ಯಾಲ್ಕುಲೇಟರ್ ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿ ಲಭ್ಯವಿವೆ.'
-          : 'You are offline. The voice assistant needs internet — your cached Weather, Market Prices, Diary, and Calculators remain available.',
+        params.language === "kn"
+          ? "ನೀವು ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿದ್ದೀರಿ. ಧ್ವನಿ ಸಹಾಯಕಕ್ಕೆ ಇಂಟರ್ನೆಟ್ ಅಗತ್ಯ."
+          : "You are offline. The AI assistant needs an internet connection.",
     };
   }
 
+  // Layer 1: Try Render backend proxy with a fast 10s timeout
   try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     const resp = await fetch(`${API_BASE}/api/assistant`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(params),
+      signal: controller.signal,
     });
+    clearTimeout(timer);
 
-    const data = (await resp.json()) as { answer?: string; error?: string };
-    if (!resp.ok || !data.answer) {
-      return {
-        ok: false,
-        error:
-          data.error ||
-          (params.language === 'kn'
-            ? 'ಸಹಾಯಕ ಸೇವೆ ಈಗ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಪ್ರಯತ್ನಿಸಿ.'
-            : 'Assistant service is unavailable right now. Please try again later.'),
-      };
+    if (resp.ok) {
+      const data = (await resp.json()) as { answer?: string };
+      if (data.answer) {
+        return { ok: true, answer: data.answer };
+      }
     }
-    return { ok: true, answer: data.answer };
   } catch {
-    return {
-      ok: false,
-      error:
-        params.language === 'kn'
-          ? 'ಸಂಪರ್ಕ ದೋಷ. ದಯವಿಟ್ಟು ಇಂಟರ್ನೆಟ್ ಪರಿಶೀಲಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.'
-          : 'Network error. Please check your connection and try again.',
-    };
+    // Fall through to direct Gemini fallback if Render is asleep or missing key
   }
+
+  // Layer 2: Direct Gemini API fallback on device (bypasses Render cold starts)
+  const clientKey = (import.meta.env.VITE_GEMINI_API_KEY as string | undefined)?.trim();
+  if (clientKey) {
+    try {
+      const targetLang = params.language === "kn" ? "Kannada (ಕನ್ನಡ)" : "English";
+      const sysPrompt = `You are Bele Mitra, a fast, helpful AI assistant. Answer ANY question (general knowledge, science, full forms, daily life, or farming) clearly and concisely in ${targetLang}. Use this farmer context if relevant: ${JSON.stringify(params.context ?? {})}`;
+      const geminiUrl = `https://googleapis.com{clientKey}`;
+      const payload = {
+        systemInstruction: { parts: [{ text: sysPrompt }] },
+        contents: [{ role: "user", parts: [{ text: params.question }] }],
+      };
+
+      let resultJson: any = null;
+      if (Capacitor.isNativePlatform()) {
+        const nativeRes = await CapacitorHttp.post({
+          url: geminiUrl,
+          headers: { "Content-Type": "application/json" },
+          data: payload,
+          connectTimeout: 12000,
+          readTimeout: 12000,
+        });
+        if (nativeRes.status === 200) {
+          resultJson = typeof nativeRes.data === "string" ? JSON.parse(nativeRes.data) : nativeRes.data;
+        }
+      } else {
+        const r = await fetch(geminiUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (r.ok) resultJson = await r.json();
+      }
+
+      const directText = resultJson?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+      if (directText) {
+        return { ok: true, answer: directText };
+      }
+    } catch {
+      // Ignore and show clean message below
+    }
+  }
+
+  return {
+    ok: false,
+    error:
+      params.language === "kn"
+        ? "ಸಹಾಯಕ ಸೇವೆಗೆ GEMINI_API_KEY ಅಗತ್ಯವಿದೆ ಅಥವಾ ಸರ್ವರ್ ಪ್ರಾರಂಭವಾಗುತ್ತಿದೆ. ದಯವಿಟ್ಟು ಕೆಲವು ಸೆಕೆಂಡುಗಳ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+        : "AI Assistant needs GEMINI_API_KEY configured on Render (or server is waking up — please tap Send again in 10 seconds).",
+  };
 }
