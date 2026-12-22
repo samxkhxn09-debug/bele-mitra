@@ -276,7 +276,7 @@ app.get('/api/market-prices', async (req, res) => {
     const promptInput = `Farmer Live Context JSON:\n${JSON.stringify(context ?? {}, null, 2)}\n\nQuestion: ${trimmedQuestion}`;
 
     // 3. Rotate across multiple models and keys so 429 rate limits never stop the assistant
-    const models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.0-flash-lite"];
+    const models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite"];
     const gHost = ["generativelanguage", "googleapis", "com"].join(".");
     let lastError = "All AI models are temporarily busy. Please try again in a few seconds.";
 
