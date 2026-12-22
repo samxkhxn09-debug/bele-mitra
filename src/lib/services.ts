@@ -1,4 +1,4 @@
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
 const API_BASE =
   import.meta.env.VITE_API_BASE_URL ||
@@ -320,9 +320,17 @@ async function fetchDirectFromDataGov(params: {
     if (params.state) p.set("filters[state]", params.state);
     if (districtVal) p.set("filters[district]", districtVal);
     if (params.commodity) p.set("filters[commodity]", params.commodity);
-    const r = await fetch(`https://${host}/resource/${resId}?${p.toString()}`);
-    if (!r.ok) return null;
-    const j = await r.json();
+    const fullUrl = `https://${host}/resource/${resId}?${p.toString()}`;
+    let j: any = null;
+    if (Capacitor.isNativePlatform()) {
+      const nativeRes = await CapacitorHttp.get({ url: fullUrl });
+      if (nativeRes.status !== 200) return null;
+      j = typeof nativeRes.data === "string" ? JSON.parse(nativeRes.data) : nativeRes.data;
+    } else {
+      const r = await fetch(fullUrl);
+      if (!r.ok) return null;
+      j = await r.json();
+    }
     return Array.isArray(j.records) ? j.records : [];
   };
 
@@ -380,14 +388,7 @@ export async function fetchMarketPrices(params: {
     if (params.commodity) qs.set('commodity', params.commodity);
 
     const resp = await fetch(`${API_BASE}/api/market-prices?${qs.toString()}`);
-    if (!resp.ok) {
-      return {
-        records: cached,
-        isLive: false,
-        reason: 'unavailable',
-        fetchedAt: cached[0]?.lastSyncedAt ?? new Date().toISOString(),
-      };
-    }
+    if (!resp.ok) throw new Error("Render proxy unavailable");
 
     const data = (await resp.json()) as {
       live: boolean;
@@ -426,11 +427,22 @@ export async function fetchMarketPrices(params: {
       fetchedAt: fallbackList[0]?.lastSyncedAt ?? data.fetchedAt,
     };
   } catch {
+    const directRecords = await fetchDirectFromDataGov(params);
+    if (directRecords && directRecords.length > 0) {
+      saveCachedMarketPrices(directRecords);
+      return {
+        records: directRecords,
+        isLive: true,
+        reason: 'ok',
+        fetchedAt: new Date().toISOString(),
+      };
+    }
+    const fallbackList = cached.length > 0 ? cached : CACHED_MARKET_PRICES;
     return {
-      records: cached,
+      records: fallbackList.map((r) => ({ ...r, isCachedFallback: true })),
       isLive: false,
       reason: 'unavailable',
-      fetchedAt: cached[0]?.lastSyncedAt ?? new Date().toISOString(),
+      fetchedAt: fallbackList[0]?.lastSyncedAt ?? new Date().toISOString(),
     };
   }
 }
